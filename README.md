@@ -54,6 +54,8 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 cd src
 uv sync
 uv run server.py
+# if on nvidia gpu then try the start script instead
+./start.sh
 ```
 
 Open [http://localhost:8000](http://localhost:8000), grant camera and microphone access, and start talking.
