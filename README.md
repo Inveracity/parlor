@@ -1,3 +1,11 @@
+> [!IMPORTANT]
+> This fork
+>
+> - Disables vision
+> - Enables Nvidia GPU for Kokoro-tts
+>
+> Only my GPU is fast enough to make the speech input and output work
+
 # Parlor
 
 On-device, real-time multimodal AI. Have natural voice and vision conversations with an AI that runs entirely on your machine.
