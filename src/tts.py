@@ -3,7 +3,6 @@
 import os
 import platform
 import sys
-from pathlib import Path
 
 import numpy as np
 
@@ -38,17 +37,50 @@ class MLXBackend(TTSBackend):
 
 
 class ONNXBackend(TTSBackend):
-    """kokoro-onnx backend (ONNX Runtime, CPU)."""
+    """kokoro-onnx backend (ONNX Runtime provider: CUDA or CPU)."""
 
     def __init__(self):
         import kokoro_onnx
+        import onnxruntime as ort
         from huggingface_hub import hf_hub_download
 
         model_path = hf_hub_download("fastrtc/kokoro-onnx", "kokoro-v1.0.onnx")
         voices_path = hf_hub_download("fastrtc/kokoro-onnx", "voices-v1.0.bin")
 
+        available = ort.get_available_providers()
+        selected_provider = os.environ.get("KOKORO_ONNX_PROVIDER") or os.environ.get("ONNX_PROVIDER")
+        if not selected_provider:
+            selected_provider = "CUDAExecutionProvider" if "CUDAExecutionProvider" in available else "CPUExecutionProvider"
+        if selected_provider not in available:
+            print(
+                f"TTS: requested ONNX provider {selected_provider!r} not available; "
+                f"falling back to {available[0] if available else 'CPUExecutionProvider'}"
+            )
+            selected_provider = available[0] if available else "CPUExecutionProvider"
+
+        # kokoro-onnx reads ONNX_PROVIDER from the environment.
+        os.environ["ONNX_PROVIDER"] = selected_provider
+
         self._model = kokoro_onnx.Kokoro(model_path, voices_path)
         self.sample_rate = 24000
+        active_providers = []
+        try:
+            active_providers = list(self._model.sess.get_providers())
+        except Exception:
+            active_providers = []
+
+        # Prefer reporting the actual active provider over the requested one.
+        self.provider = active_providers[0] if active_providers else selected_provider
+
+        require_cuda = os.environ.get("KOKORO_ONNX_REQUIRE_CUDA", "0").lower() in ("1", "true", "yes")
+        if selected_provider == "CUDAExecutionProvider" and self.provider != "CUDAExecutionProvider":
+            msg = (
+                "TTS: requested CUDAExecutionProvider but active provider is "
+                f"{self.provider!r}. Active providers: {active_providers}"
+            )
+            if require_cuda:
+                raise RuntimeError(msg)
+            print(msg)
 
     def generate(self, text: str, voice: str = "af_heart", speed: float = 1.1) -> np.ndarray:
         pcm, _sr = self._model.create(text, voice=voice, speed=speed)
@@ -66,5 +98,6 @@ def load() -> TTSBackend:
             print("TTS: mlx-audio not installed, falling back to kokoro-onnx")
 
     backend = ONNXBackend()
-    print(f"TTS: kokoro-onnx (CPU, sample_rate={backend.sample_rate})")
+    provider = getattr(backend, "provider", "CPUExecutionProvider")
+    print(f"TTS: kokoro-onnx ({provider}, sample_rate={backend.sample_rate})")
     return backend

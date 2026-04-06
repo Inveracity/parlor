@@ -5,14 +5,25 @@ description = "On-device, real-time multimodal AI — have natural voice + visio
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.135.3",
-    "kokoro-onnx>=0.5.0; sys_platform == 'linux'",
+    "kokoro-onnx[gpu]>=0.5.0; sys_platform == 'linux'",
     "litert-lm>=0.10.1",
     "misaki[en]>=0.9.4; sys_platform == 'darwin'",
     "mlx-audio>=0.4.2; sys_platform == 'darwin'",
+    "nvidia-cublas-cu12>=12.0.0; sys_platform == 'linux'",
+    "nvidia-cufft-cu12>=11.0.0; sys_platform == 'linux'",
+    "nvidia-cuda-runtime-cu12>=12.0.0; sys_platform == 'linux'",
+    "nvidia-curand-cu12>=10.0.0; sys_platform == 'linux'",
+    "nvidia-cudnn-cu12>=9.0.0; sys_platform == 'linux'",
     "num2words>=0.5.14; sys_platform == 'darwin'",
     "numpy>=2.4.4",
     "pillow>=11.0.0",
     "soundfile>=0.13.1",
     "uvicorn[standard]>=0.43.0",
     "websockets>=16.0",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.15.9",
+    "ty>=0.0.29",
 ]
