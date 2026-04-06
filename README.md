@@ -1,7 +1,7 @@
 > [!IMPORTANT]
 > This fork
 >
-> - Disables vision
+> - Disables vision by default, run `ENABLE_VISION=1 ./start.sh` to enable vision.
 > - Enables Nvidia GPU for Kokoro-tts
 >
 > Only my GPU is fast enough to make the speech input and output work
