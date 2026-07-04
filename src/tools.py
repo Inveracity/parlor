@@ -13,25 +13,10 @@ class ConversationTools:
     """Container for LLM-callable tool functions with shared result state."""
 
     def __init__(self):
-        self.transcription = ""
-        self.response = ""
         self.saved_note = ""
 
     def reset(self):
-        self.transcription = ""
-        self.response = ""
         self.saved_note = ""
-
-    def respond_to_user(self, transcription: str, response: str) -> str:
-        """Respond to the user's voice message.
-
-        Args:
-            transcription: Exact transcription of what the user said in the audio.
-            response: Your conversational response to the user. Keep it to 1-4 short sentences.
-        """
-        self.transcription = transcription
-        self.response = response
-        return "OK"
 
     def write_note(self, content: str) -> str:
         """Save a note to the user's persistent notepad.

@@ -82,8 +82,18 @@ class ONNXBackend(TTSBackend):
                 raise RuntimeError(msg)
             print(msg)
 
+        # Warmup: triggers provider/kernel JIT init so the first real request
+        # doesn't pay compile cost (mirrors MLXBackend warmup above).
+        try:
+            self._model.create("Hello.", voice="af_heart", speed=1.0)
+        except Exception as e:
+            print(f"TTS warmup failed: {e}")
+
     def generate(self, text: str, voice: str = "af_heart", speed: float = 1.1) -> np.ndarray:
-        pcm, _sr = self._model.create(text, voice=voice, speed=speed)
+        stripped = text.strip()
+        if not stripped or not any(c.isalnum() for c in stripped):
+            return np.zeros((0,), dtype=np.float32)
+        pcm, _sr = self._model.create(stripped, voice=voice, speed=speed)
         return pcm
 
 

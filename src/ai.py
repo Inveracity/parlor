@@ -27,22 +27,19 @@ _NOTES_INSTR = (
     "You have a notepad - use write_note to save important information the user wants to remember, "
     "and list_notes to recall saved notes."
 )
+_REPLY_INSTR = "Reply to the user directly in plain text. Keep it to 1-4 short sentences."
 
 if ENABLE_VISION:
     SYSTEM_PROMPT = (
         "You are a friendly, conversational AI assistant. The user is talking to you "
         "through a microphone and showing you their camera. "
-        + _NOTES_INSTR + " "
-        "You MUST always use the respond_to_user tool to reply. "
-        "First transcribe exactly what the user said, then write your response."
+        + _NOTES_INSTR + " " + _REPLY_INSTR
     )
 else:
     SYSTEM_PROMPT = (
         "You are a friendly, conversational AI assistant. The user is talking to you "
         "through a microphone. "
-        + _NOTES_INSTR + " "
-        "You MUST always use the respond_to_user tool to reply. "
-        "First transcribe exactly what the user said, then write your response."
+        + _NOTES_INSTR + " " + _REPLY_INSTR
     )
 
 
@@ -80,19 +77,27 @@ class AIEngine:
             print("AUDIO_BACKEND!=cpu ignored: Gemma audio encoder is model-constrained to CPU.", flush=True)
             audio_backend = litert_lm.Backend.CPU
 
+        cache_dir = os.path.expanduser(os.environ.get("LITERT_CACHE_DIR", "~/.parlor/litert-cache"))
+        os.makedirs(cache_dir, exist_ok=True)
+        enable_spec = os.environ.get("ENABLE_SPEC_DECODING", "1").lower() in ("1", "true", "yes")
         engine_kwargs = {
             "backend": main_backend,
             "audio_backend": audio_backend,
+            "cache_dir": cache_dir,
+            "enable_speculative_decoding": enable_spec,
         }
+        vision_name = "disabled"
         if ENABLE_VISION:
             vision_backend = _parse_backend(os.environ.get("VISION_BACKEND", ""), main_backend, "VISION_BACKEND")
             engine_kwargs["vision_backend"] = vision_backend
+            vision_name = vision_backend.name.lower()
 
         print(
             "Backends: "
-            f"main={engine_kwargs['backend'].name.lower()} "
-            f"audio={engine_kwargs['audio_backend'].name.lower()} "
-            f"vision={engine_kwargs.get('vision_backend', litert_lm.Backend.CPU).name.lower() if ENABLE_VISION else 'disabled'}",
+            f"main={main_backend.name.lower()} "
+            f"audio={audio_backend.name.lower()} "
+            f"vision={vision_name} "
+            f"spec={enable_spec}",
             flush=True,
         )
 

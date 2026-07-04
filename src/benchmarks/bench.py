@@ -169,9 +169,9 @@ async def main():
     print("=" * 80)
 
     async with websockets.connect(SERVER_URL) as ws:
-        # Tool calling works
+        # Streaming works (server sends time-to-first-token)
         r = await send_and_receive(ws, {"text": "Hello, nice to meet you!"})
-        print(f"  Tool called:        {'PASS' if r['transcription'] else 'FAIL'}")
+        print(f"  Streamed (ttft):    {'PASS' if r.get('ttft') is not None else 'FAIL'}")
         print(f"  Has response:       {'PASS' if r['text'] and len(r['text']) > 0 else 'FAIL'}")
         print(f"  No raw delimiters:  {'PASS' if '<|\"|>' not in r['text'] else 'FAIL'}")
 
