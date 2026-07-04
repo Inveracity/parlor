@@ -411,6 +411,151 @@
     50% { opacity: 0.4; transform: scale(0.8); }
   }
 
+  /* ── Notes Panel ── */
+  .ctrl-group {
+    display: flex;
+    gap: 6px;
+  }
+
+  .notes-panel {
+    position: fixed;
+    top: 0;
+    right: -380px;
+    width: 360px;
+    height: 100vh;
+    background: #0d0d14;
+    border-left: 1px solid rgba(255,255,255,0.06);
+    z-index: 100;
+    transition: right 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+    display: flex;
+    flex-direction: column;
+    padding: 24px 20px;
+  }
+  .notes-panel.open { right: 0; }
+
+  .notes-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.5);
+    z-index: 99;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.35s ease;
+  }
+  .notes-overlay.open { opacity: 1; pointer-events: auto; }
+
+  .notes-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 20px;
+    flex-shrink: 0;
+  }
+  .notes-header h2 {
+    font-family: var(--font-display);
+    font-size: 18px;
+    color: var(--c-text-bright);
+    margin: 0;
+  }
+  .notes-close-btn {
+    background: none;
+    border: none;
+    color: var(--c-text-dim);
+    font-size: 26px;
+    cursor: pointer;
+    padding: 0 4px;
+    line-height: 1;
+    transition: color 0.2s;
+  }
+  .notes-close-btn:hover { color: var(--c-text); }
+
+  .notes-list {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+  }
+  .notes-list::-webkit-scrollbar { width: 4px; }
+  .notes-list::-webkit-scrollbar-track { background: transparent; }
+  .notes-list::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.08); border-radius: 2px; }
+
+  .note-item {
+    padding: 14px 16px;
+    border-radius: 12px;
+    background: var(--c-surface);
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: var(--c-text);
+    animation: note-in 0.25s ease-out;
+    position: relative;
+  }
+  @keyframes note-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .note-item .note-time {
+    font-size: 10.5px;
+    color: var(--c-text-dim);
+    margin-top: 8px;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+  }
+  .note-item .note-delete {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    background: none;
+    border: none;
+    color: var(--c-text-dim);
+    cursor: pointer;
+    font-size: 16px;
+    padding: 2px 6px;
+    border-radius: 6px;
+    transition: all 0.2s;
+    opacity: 0;
+  }
+  .note-item:hover .note-delete { opacity: 1; }
+  .note-item .note-delete:hover { color: #f87171; background: rgba(248,113,113,0.1); }
+
+  .notes-empty {
+    color: var(--c-text-dim);
+    text-align: center;
+    padding: 48px 0;
+    font-size: 13px;
+  }
+
+  .notes-notif {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    background: var(--c-surface);
+    border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 12px;
+    padding: 14px 18px;
+    font-size: 13px;
+    color: var(--c-text);
+    max-width: 320px;
+    z-index: 200;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+    animation: notif-in 0.3s ease-out;
+    cursor: pointer;
+    backdrop-filter: blur(12px);
+  }
+  @keyframes notif-in {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .notes-notif .notif-label {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--c-listen);
+    margin-bottom: 4px;
+  }
+
 </style>
 </head>
 <body>
@@ -441,7 +586,10 @@
 
   <!-- Controls -->
   <div class="controls">
-    <button id="cameraToggle" class="ctrl-btn active">Camera On</button>
+    <div class="ctrl-group">
+      <button id="cameraToggle" class="ctrl-btn">Camera Off</button>
+      <button id="notesToggle" class="ctrl-btn">Notes</button>
+    </div>
     <div class="state-indicator">
       <div id="stateDot" class="dot loading"></div>
       <span id="stateText">Loading...</span>
@@ -450,6 +598,17 @@
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="4" width="12" height="9" rx="2"/><path d="M5 4V3a3 3 0 0 1 6 0v1"/></svg>
       On-device
     </span>
+  </div>
+</div>
+
+<div id="notesOverlay" class="notes-overlay"></div>
+<div id="notesPanel" class="notes-panel">
+  <div class="notes-header">
+    <h2>Notes</h2>
+    <button id="notesClose" class="notes-close-btn">&times;</button>
+  </div>
+  <div id="notesList" class="notes-list">
+    <div class="notes-empty">No notes yet</div>
   </div>
 </div>
 
@@ -465,7 +624,8 @@ const waveformCanvas = $('waveform');
 const waveformCtx = waveformCanvas.getContext('2d');
 
 let ws, mediaStream, myvad;
-let cameraEnabled = true;
+let visionEnabled = false;
+let cameraEnabled = false;
 let audioCtx, currentSource;
 let state = 'loading';
 let ignoreIncomingAudio = false;
@@ -622,6 +782,15 @@ function connect() {
   };
   ws.onmessage = ({ data }) => {
     const msg = JSON.parse(data);
+    if (msg.type === 'config') {
+      visionEnabled = msg.vision_enabled;
+      if (!visionEnabled && cameraEnabled) {
+        setCameraEnabled(false);
+      } else if (visionEnabled && !cameraEnabled) {
+        setCameraEnabled(true);
+      }
+      return;
+    }
     if (msg.type === 'text') {
       if (msg.transcription) {
         const userMsgs = messagesDiv.querySelectorAll('.msg.user');
@@ -649,6 +818,8 @@ function connect() {
       streamTtsTime = msg.tts_time;
       const meta = messagesDiv.querySelector('.msg.assistant:last-child .meta');
       if (meta) meta.textContent += ` · TTS ${msg.tts_time}s`;
+    } else if (msg.type === 'note_saved') {
+      if (!notesPanelOpen) showNoteNotification(msg.content);
     }
   };
 }
@@ -657,23 +828,27 @@ function setStatus(cls, text) { statusEl.className = `status-pill ${cls}`; statu
 
 // ── Camera ──
 async function startCamera() {
+  const audioConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
   try {
-    mediaStream = await navigator.mediaDevices.getUserMedia({
-      video: { width: 640, height: 480, facingMode: 'user' },
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-    });
-    video.srcObject = mediaStream;
+    const constraints = { audio: audioConstraints };
+    if (cameraEnabled) {
+      constraints.video = { width: 640, height: 480, facingMode: 'user' };
+    }
+    mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
+    if (mediaStream.getVideoTracks().length) video.srcObject = mediaStream;
     return;
-  } catch (e) { console.warn('Video+audio failed:', e.message); }
+  } catch (e) { console.warn('Audio+video failed:', e.message); }
 
   const streams = await Promise.allSettled([
-    navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' } }),
-    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }),
+    cameraEnabled
+      ? navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' } })
+      : Promise.resolve(new MediaStream()),
+    navigator.mediaDevices.getUserMedia({ audio: audioConstraints }),
   ]);
   mediaStream = new MediaStream();
   streams.forEach(r => { if (r.status === 'fulfilled') r.value.getTracks().forEach(t => mediaStream.addTrack(t)); });
   if (mediaStream.getVideoTracks().length) video.srcObject = mediaStream;
-  if (!mediaStream.getAudioTracks().length) { cameraEnabled = false; }
+  if (!mediaStream.getAudioTracks().length) { setCameraEnabled(false); }
 }
 
 function captureFrame() {
@@ -809,6 +984,77 @@ function queueAudioChunk(base64Pcm) {
   };
 }
 
+// ── Notes ──
+let notesPanelOpen = false;
+
+function openNotes() {
+  notesPanelOpen = true;
+  $('notesPanel').classList.add('open');
+  $('notesOverlay').classList.add('open');
+  fetchNotes();
+}
+
+function closeNotes() {
+  notesPanelOpen = false;
+  $('notesPanel').classList.remove('open');
+  $('notesOverlay').classList.remove('open');
+}
+
+async function fetchNotes() {
+  try {
+    const res = await fetch('/notes');
+    const notes = await res.json();
+    renderNotes(notes);
+  } catch (e) { console.error('Failed to fetch notes:', e); }
+}
+
+async function deleteNote(index) {
+  try {
+    const res = await fetch(`/notes/${index}`, { method: 'DELETE' });
+    if (res.ok) fetchNotes();
+  } catch (e) { console.error('Failed to delete note:', e); }
+}
+
+function renderNotes(notes) {
+  const list = $('notesList');
+  if (!notes.length) {
+    list.innerHTML = '<div class="notes-empty">No notes yet</div>';
+    return;
+  }
+  list.innerHTML = notes.map((n, i) => {
+    const t = n.timestamp ? new Date(n.timestamp).toLocaleString() : '';
+    return `<div class="note-item">
+      <button class="note-delete" data-index="${i}" title="Delete note">&times;</button>
+      ${escapeHtml(n.content)}${t ? `<div class="note-time">${t}</div>` : ''}
+    </div>`;
+  }).join('');
+  list.querySelectorAll('.note-delete').forEach(btn => {
+    btn.addEventListener('click', () => deleteNote(parseInt(btn.dataset.index)));
+  });
+}
+
+function escapeHtml(s) {
+  const d = document.createElement('div');
+  d.textContent = s || '';
+  return d.innerHTML;
+}
+
+let notifTimeout;
+
+function showNoteNotification(content) {
+  if (notifTimeout) clearTimeout(notifTimeout);
+  const existing = document.querySelector('.notes-notif');
+  if (existing) existing.remove();
+
+  const el = document.createElement('div');
+  el.className = 'notes-notif';
+  el.innerHTML = `<div class="notif-label">Note saved</div>${escapeHtml(content)}`;
+  el.addEventListener('click', () => { el.remove(); openNotes(); });
+  document.body.appendChild(el);
+
+  notifTimeout = setTimeout(() => { el.remove(); }, 4000);
+}
+
 // ── UI ──
 function addMessage(role, text, meta) {
   const div = document.createElement('div');
@@ -818,12 +1064,34 @@ function addMessage(role, text, meta) {
   messagesDiv.scrollTop = messagesDiv.scrollHeight;
 }
 
-cameraToggle.addEventListener('click', () => {
-  cameraEnabled = !cameraEnabled;
+async function setCameraEnabled(enabled) {
+  cameraEnabled = enabled;
   cameraToggle.classList.toggle('active', cameraEnabled);
   cameraToggle.textContent = cameraEnabled ? 'Camera On' : 'Camera Off';
   video.style.opacity = cameraEnabled ? 1 : 0.3;
+
+  if (!mediaStream) return;
+
+  const videoTracks = mediaStream.getVideoTracks();
+  if (cameraEnabled && videoTracks.length === 0) {
+    try {
+      const vs = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' } });
+      vs.getVideoTracks().forEach(t => mediaStream.addTrack(t));
+      video.srcObject = mediaStream;
+    } catch (e) { console.warn('Failed to add video:', e); }
+  } else if (!cameraEnabled && videoTracks.length > 0) {
+    videoTracks.forEach(t => { t.stop(); mediaStream.removeTrack(t); });
+    video.srcObject = mediaStream;
+  }
+}
+
+cameraToggle.addEventListener('click', () => setCameraEnabled(!cameraEnabled));
+
+$('notesToggle').addEventListener('click', () => {
+  if (notesPanelOpen) closeNotes(); else openNotes();
 });
+$('notesClose').addEventListener('click', closeNotes);
+$('notesOverlay').addEventListener('click', closeNotes);
 
 // ── Init ──
 async function init() {

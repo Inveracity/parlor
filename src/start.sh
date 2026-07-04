@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -euox pipefail
 
+# LiteRT-LM backends:
+#   MAIN_BACKEND=cpu  — Gemma prefill/decode. The `gpu` backend is WebGPU, which
+#     on Linux falls back to the llvmpipe software Vulkan adapter (not NVIDIA
+#     CUDA) and segfaults during audio-conditioned decode.
+#   AUDIO_BACKEND=cpu — speech-to-text (audio encoder). Mandated CPU by the
+#     Gemma model artifact; GPU is hard-rejected at load time.
+#   (TTS is separate: kokoro-onnx on CUDA via CUDAExecutionProvider, below.)
+export MAIN_BACKEND=cpu
+export AUDIO_BACKEND=cpu
+export ENABLE_VISION="0"
 # Resolve script directory so this works from any current working directory.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"

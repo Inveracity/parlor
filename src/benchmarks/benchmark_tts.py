@@ -167,7 +167,7 @@ def print_results(name, results):
 
 def print_streaming_results(results):
     print(f"\n{'=' * 60}")
-    print(f"  mlx-audio: Streaming Mode")
+    print("  mlx-audio: Streaming Mode")
     print(f"{'=' * 60}")
     for label, r in results.items():
         text = SENTENCES[label]
@@ -201,7 +201,7 @@ if __name__ == "__main__":
 
         # Comparison
         print(f"\n{'=' * 60}")
-        print(f"  Comparison: speedup of mlx-audio over kokoro-onnx")
+        print("  Comparison: speedup of mlx-audio over kokoro-onnx")
         print(f"{'=' * 60}")
         for label in SENTENCES:
             onnx_mean = onnx_results[label]["mean"]

@@ -40,6 +40,7 @@ Browser (playback + transcript)
 
 - Python 3.12+
 - macOS with Apple Silicon, or Linux with a supported GPU
+- **Linux NVIDIA GPU:** `libnvidia-gl-XXX` package matching your driver version (provides the Vulkan ICD the LiteRT GPU delegate requires)
 - ~3 GB free RAM for the model
 
 ## Quick start
@@ -54,7 +55,8 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 cd src
 uv sync
 uv run server.py
-# if on nvidia gpu then try the start script instead
+# if on NVIDIA GPU, install the Vulkan ICD first then use the start script:
+# sudo apt install libnvidia-gl-<driver-version>  (e.g. libnvidia-gl-595)
 ./start.sh
 ```
 

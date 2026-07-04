@@ -1,114 +1,37 @@
-"""Parlor — on-device, real-time multimodal AI (voice + vision)."""
+"""Parlor — web server for real-time multimodal AI (voice + vision)."""
 
 import asyncio
 import base64
 import json
 import os
-import platform
 import re
 import tempfile
 import time
+import traceback
 from pathlib import Path
 
 import numpy as np
 import uvicorn
 from contextlib import asynccontextmanager
-
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 
-import litert_lm
-import tts
-
-HF_REPO = "litert-community/gemma-4-E2B-it-litert-lm"
-HF_FILENAME = "gemma-4-E2B-it.litertlm"
-
-
-def resolve_model_path() -> str:
-    path = os.environ.get("MODEL_PATH", "")
-    if path:
-        return path
-    from huggingface_hub import hf_hub_download
-    print(f"Downloading {HF_REPO}/{HF_FILENAME} (first run only)...")
-    return hf_hub_download(repo_id=HF_REPO, filename=HF_FILENAME)
-
-
-MODEL_PATH = resolve_model_path()
-ENABLE_VISION = os.environ.get("ENABLE_VISION", "0").lower() in ("1", "true", "yes")
-LLM_TIMEOUT_SEC = float(os.environ.get("LLM_TIMEOUT_SEC", "90"))
-
-if ENABLE_VISION:
-    SYSTEM_PROMPT = (
-        "You are a friendly, conversational AI assistant. The user is talking to you "
-        "through a microphone and showing you their camera. "
-        "You MUST always use the respond_to_user tool to reply. "
-        "First transcribe exactly what the user said, then write your response."
-    )
-else:
-    SYSTEM_PROMPT = (
-        "You are a friendly, conversational AI assistant. The user is talking to you "
-        "through a microphone. "
-        "You MUST always use the respond_to_user tool to reply. "
-        "First transcribe exactly what the user said, then write your response."
-    )
+import notes
+import tools
+from ai import AIEngine, ENABLE_VISION, LLM_TIMEOUT_SEC, SYSTEM_PROMPT
 
 SENTENCE_SPLIT_RE = re.compile(r'(?<=[.!?])\s+')
 
-# Limit concurrent TTS operations to prevent CPU memory exhaustion
 tts_semaphore = asyncio.Semaphore(1)
 
-engine = None
-tts_backend = None
-
-
-def parse_backend(value: str, default: litert_lm.Backend, label: str) -> litert_lm.Backend:
-    """Parse backend string from env var to LiteRT backend enum."""
-    if not value:
-        return default
-    value_lc = value.strip().lower()
-    if value_lc == "cpu":
-        return litert_lm.Backend.CPU
-    if value_lc == "gpu":
-        return litert_lm.Backend.GPU
-    print(f"Invalid {label}={value!r}; expected 'cpu' or 'gpu'. Using default.", flush=True)
-    return default
-
-
-def load_models():
-    global engine, tts_backend
-    print(f"Loading Gemma 4 E2B from {MODEL_PATH}...")
-
-    default_main_backend = litert_lm.Backend.CPU if platform.system() == "Linux" else litert_lm.Backend.GPU
-    main_backend = parse_backend(os.environ.get("MAIN_BACKEND", ""), default_main_backend, "MAIN_BACKEND")
-    audio_backend = parse_backend(os.environ.get("AUDIO_BACKEND", ""), litert_lm.Backend.CPU, "AUDIO_BACKEND")
-
-    engine_kwargs = {
-        "backend": main_backend,
-        "audio_backend": audio_backend,
-    }
-    if ENABLE_VISION:
-        vision_backend = parse_backend(os.environ.get("VISION_BACKEND", ""), main_backend, "VISION_BACKEND")
-        engine_kwargs["vision_backend"] = vision_backend
-
-    print(
-        "Backends: "
-        f"main={engine_kwargs['backend'].name.lower()} "
-        f"audio={engine_kwargs['audio_backend'].name.lower()} "
-        f"vision={engine_kwargs.get('vision_backend', litert_lm.Backend.CPU).name.lower() if ENABLE_VISION else 'disabled'}",
-        flush=True,
-    )
-
-    engine = litert_lm.Engine(MODEL_PATH, **engine_kwargs)
-    engine.__enter__()
-    print(f"Engine loaded (vision: {'enabled' if ENABLE_VISION else 'disabled'}).")
-
-    tts_backend = tts.load()
+ai_engine = AIEngine()
 
 
 @asynccontextmanager
 async def lifespan(app):
-    await asyncio.get_event_loop().run_in_executor(None, load_models)
+    await asyncio.get_event_loop().run_in_executor(None, ai_engine.load)
     yield
+    ai_engine.close()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -122,7 +45,6 @@ def save_temp(data: bytes, suffix: str) -> str:
 
 
 def split_sentences(text: str) -> list[str]:
-    """Split text into sentences for streaming TTS."""
     parts = SENTENCE_SPLIT_RE.split(text.strip())
     return [s.strip() for s in parts if s.strip()]
 
@@ -132,27 +54,37 @@ async def root():
     return HTMLResponse(content=(Path(__file__).parent / "index.html").read_text())
 
 
+@app.get("/notes")
+async def get_notes():
+    return notes.load()
+
+
+@app.delete("/notes/{index}")
+async def delete_note(index: int):
+    all_notes = notes.load()
+    if 0 <= index < len(all_notes):
+        all_notes.pop(index)
+        notes.save(all_notes)
+        return {"ok": True}
+    from fastapi import HTTPException
+    raise HTTPException(status_code=404, detail="Note not found")
+
+
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket):
     await ws.accept()
 
-    # Per-connection tool state captured via closure
-    tool_result = {}
+    await ws.send_text(json.dumps({
+        "type": "config",
+        "vision_enabled": ENABLE_VISION,
+    }))
 
-    def respond_to_user(transcription: str, response: str) -> str:
-        """Respond to the user's voice message.
+    conv_tools = tools.ConversationTools()
 
-        Args:
-            transcription: Exact transcription of what the user said in the audio.
-            response: Your conversational response to the user. Keep it to 1-4 short sentences.
-        """
-        tool_result["transcription"] = transcription
-        tool_result["response"] = response
-        return "OK"
-
-    conversation = engine.create_conversation(
+    assert ai_engine.engine is not None  # loaded in lifespan
+    conversation = ai_engine.engine.create_conversation(
         messages=[{"role": "system", "content": SYSTEM_PROMPT}],
-        tools=[respond_to_user],
+        tools=[conv_tools.respond_to_user, conv_tools.write_note, conv_tools.list_notes],
     )
     conversation.__enter__()
 
@@ -160,7 +92,6 @@ async def websocket_endpoint(ws: WebSocket):
     msg_queue = asyncio.Queue()
 
     async def receiver():
-        """Receive messages from WebSocket and route them."""
         try:
             while True:
                 raw = await ws.receive_text()
@@ -190,7 +121,6 @@ async def websocket_endpoint(ws: WebSocket):
                 if msg.get("image") and ENABLE_VISION:
                     image_path = save_temp(base64.b64decode(msg["image"]), ".jpg")
 
-                # Build multimodal content
                 content = []
                 if audio_path:
                     content.append({"type": "audio", "path": os.path.abspath(audio_path)})
@@ -206,9 +136,8 @@ async def websocket_endpoint(ws: WebSocket):
                 else:
                     content.append({"type": "text", "text": msg.get("text", "Hello!")})
 
-                # LLM inference
                 t0 = time.time()
-                tool_result.clear()
+                conv_tools.reset()
 
                 try:
                     response = await asyncio.wait_for(
@@ -224,14 +153,22 @@ async def websocket_endpoint(ws: WebSocket):
                         "error": f"LLM timed out after {LLM_TIMEOUT_SEC:.0f}s",
                     }))
                     continue
+                except Exception as e:
+                    print(f"LLM error: {e}", flush=True)
+                    traceback.print_exc()
+                    await ws.send_text(json.dumps({
+                        "type": "error",
+                        "error": f"LLM error: {e}",
+                    }))
+                    continue
                 llm_time = time.time() - t0
 
-                # Extract response from tool call or fallback to raw text
-                if tool_result:
-                    strip = lambda s: s.replace('<|"|>', "").strip()
-                    transcription = strip(tool_result.get("transcription", ""))
-                    text_response = strip(tool_result.get("response", ""))
-                    print(f"LLM ({llm_time:.2f}s) [tool] heard: {transcription!r} → {text_response}")
+                if conv_tools.response:
+                    def _strip(s: str) -> str:
+                        return s.replace('<|"|>', "").strip()
+                    transcription = _strip(conv_tools.transcription)
+                    text_response = _strip(conv_tools.response)
+                    print(f"LLM ({llm_time:.2f}s) [tool] heard: {transcription!r} \u2192 {text_response}")
                 else:
                     transcription = None
                     text_response = response["content"][0]["text"]
@@ -246,18 +183,24 @@ async def websocket_endpoint(ws: WebSocket):
                     reply["transcription"] = transcription
                 await ws.send_text(json.dumps(reply))
 
+                if conv_tools.saved_note:
+                    await ws.send_text(json.dumps({
+                        "type": "note_saved",
+                        "content": conv_tools.saved_note,
+                    }))
+
                 if interrupted.is_set():
                     print("Interrupted before TTS, skipping audio")
                     continue
 
-                # Streaming TTS: split into sentences and send chunks progressively
                 sentences = split_sentences(text_response)
                 if not sentences:
                     sentences = [text_response]
 
                 tts_start = time.time()
 
-                # Signal start of audio stream
+                assert ai_engine.tts_backend is not None  # loaded in lifespan
+                tts_backend = ai_engine.tts_backend
                 await ws.send_text(json.dumps({
                     "type": "audio_start",
                     "sample_rate": tts_backend.sample_rate,
@@ -270,7 +213,6 @@ async def websocket_endpoint(ws: WebSocket):
                         break
 
                     try:
-                        # Generate audio for this sentence (with concurrency limit)
                         async with tts_semaphore:
                             pcm = await asyncio.get_event_loop().run_in_executor(
                                 None, lambda s=sentence: tts_backend.generate(s)
@@ -279,7 +221,6 @@ async def websocket_endpoint(ws: WebSocket):
                         if interrupted.is_set():
                             break
 
-                        # Convert to 16-bit PCM and send as base64
                         pcm_int16 = (pcm * 32767).clip(-32768, 32767).astype(np.int16)
                         await ws.send_text(json.dumps({
                             "type": "audio_chunk",
@@ -288,6 +229,7 @@ async def websocket_endpoint(ws: WebSocket):
                         }))
                     except Exception as e:
                         print(f"TTS error on sentence {i+1}/{len(sentences)}: {e}")
+                        traceback.print_exc()
                         await ws.send_text(json.dumps({
                             "type": "audio_error",
                             "index": i,
@@ -303,6 +245,13 @@ async def websocket_endpoint(ws: WebSocket):
                         "tts_time": round(tts_time, 2),
                     }))
 
+            except Exception as e:
+                print(f"Error processing message: {e}", flush=True)
+                traceback.print_exc()
+                await ws.send_text(json.dumps({
+                    "type": "error",
+                    "error": f"Server error: {e}",
+                }))
             finally:
                 for p in [audio_path, image_path]:
                     if p and os.path.exists(p):
@@ -310,9 +259,16 @@ async def websocket_endpoint(ws: WebSocket):
 
     except WebSocketDisconnect:
         print("Client disconnected")
+    except Exception as e:
+        print(f"Fatal WebSocket error: {e}", flush=True)
+        traceback.print_exc()
     finally:
         recv_task.cancel()
-        conversation.__exit__(None, None, None)
+        try:
+            conversation.__exit__(None, None, None)
+        except Exception as e:
+            print(f"Error closing conversation: {e}", flush=True)
+            traceback.print_exc()
 
 
 if __name__ == "__main__":
